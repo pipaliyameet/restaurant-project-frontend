@@ -1,0 +1,211 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useMemo, useState } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { RoleGuard } from "@/components/role-guard";
+import { DashboardLayout, type NavItem } from "@/components/dashboard-layout";
+import { PageHeader } from "@/components/kpi-card";
+import { Card, CardContent } from "@/components/ui/card";
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ScrollArea } from "@/components/ui/scroll-area";
+import { Minus, Plus, Send, Trash2, LayoutDashboard, Utensils, ClipboardList, History } from "lucide-react";
+import { menuItems, menuCategories, tables, formatINR } from "@/lib/dummy-data";
+import { cn } from "@/lib/utils";
+import { toast } from "sonner";
+
+export const Route = createFileRoute("/waiter")({
+  head: () => ({ meta: [{ title: "Waiter — Servia" }] }),
+  component: () => (
+    <RoleGuard allow="waiter">
+      <WaiterDashboard />
+    </RoleGuard>
+  ),
+});
+
+const navItems: NavItem[] = [
+  { title: "Order Pad", url: "/waiter", icon: LayoutDashboard },
+  { title: "Tables", url: "/waiter", icon: Utensils },
+  { title: "My Orders", url: "/waiter", icon: ClipboardList },
+  { title: "History", url: "/waiter", icon: History },
+];
+
+type CartItem = { id: string; name: string; price: number; qty: number };
+
+function WaiterDashboard() {
+  const [selectedTable, setSelectedTable] = useState<number | null>(5);
+  const [category, setCategory] = useState("All");
+  const [cart, setCart] = useState<CartItem[]>([
+    { id: "m1", name: "Margherita Pizza", price: 380, qty: 2 },
+    { id: "m9", name: "Cold Brew Coffee", price: 180, qty: 1 },
+  ]);
+
+  const filtered = useMemo(
+    () => category === "All" ? menuItems : menuItems.filter((i) => i.category === category),
+    [category]
+  );
+
+  const total = cart.reduce((s, i) => s + i.price * i.qty, 0);
+
+  const addItem = (m: typeof menuItems[number]) => {
+    setCart((c) => {
+      const ex = c.find((x) => x.id === m.id);
+      return ex
+        ? c.map((x) => x.id === m.id ? { ...x, qty: x.qty + 1 } : x)
+        : [...c, { id: m.id, name: m.name, price: m.price, qty: 1 }];
+    });
+  };
+  const updateQty = (id: string, delta: number) => {
+    setCart((c) => c
+      .map((x) => x.id === id ? { ...x, qty: x.qty + delta } : x)
+      .filter((x) => x.qty > 0));
+  };
+  const removeItem = (id: string) => setCart((c) => c.filter((x) => x.id !== id));
+
+  const placeOrder = () => {
+    if (!selectedTable) return toast.error("Select a table first");
+    if (cart.length === 0) return toast.error("Add items to the order");
+    toast.success(`Order placed for Table ${selectedTable}!`);
+    setCart([]);
+  };
+
+  return (
+    <DashboardLayout role="waiter" navItems={navItems} brandLabel="Service Floor">
+      <PageHeader
+        title="Order Pad"
+        subtitle={selectedTable ? `Taking order for Table ${selectedTable}` : "Pick a table to begin"}
+      />
+
+      <div className="grid gap-4 lg:grid-cols-[1fr_380px]">
+        <div className="space-y-4">
+          {/* Tables */}
+          <Card>
+            <CardContent className="p-4">
+              <p className="mb-3 text-xs font-medium uppercase tracking-wider text-muted-foreground">Tables</p>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-6 lg:grid-cols-8">
+                {tables.map((t) => (
+                  <button
+                    key={t.id}
+                    onClick={() => setSelectedTable(t.number)}
+                    className={cn(
+                      "group relative flex aspect-square flex-col items-center justify-center rounded-xl border-2 text-sm font-semibold transition-all hover:scale-[1.03]",
+                      selectedTable === t.number
+                        ? "border-primary bg-primary text-primary-foreground shadow-glow"
+                        : t.status === "occupied"
+                        ? "border-warning/40 bg-warning/10 text-foreground"
+                        : t.status === "reserved"
+                        ? "border-info/40 bg-info/10 text-foreground"
+                        : "border-border bg-card hover:border-primary/40"
+                    )}
+                  >
+                    <span className="font-display text-lg">T{t.number}</span>
+                    <span className="text-[10px] font-normal opacity-80">{t.seats} seats</span>
+                  </button>
+                ))}
+              </div>
+            </CardContent>
+          </Card>
+
+          {/* Categories */}
+          <Tabs value={category} onValueChange={setCategory}>
+            <TabsList className="flex flex-wrap h-auto">
+              {menuCategories.map((c) => (
+                <TabsTrigger key={c} value={c}>{c}</TabsTrigger>
+              ))}
+            </TabsList>
+          </Tabs>
+
+          {/* Menu grid */}
+          <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+            {filtered.map((m, i) => (
+              <motion.div
+                key={m.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.2, delay: i * 0.02 }}
+              >
+                <Card className="cursor-pointer transition-all hover:-translate-y-0.5 hover:shadow-elevated" onClick={() => addItem(m)}>
+                  <CardContent className="flex items-center gap-3 p-4">
+                    <div className="flex h-12 w-12 items-center justify-center rounded-xl bg-accent text-2xl">
+                      {m.image}
+                    </div>
+                    <div className="flex-1">
+                      <p className="text-sm font-semibold">{m.name}</p>
+                      <p className="text-xs text-muted-foreground">{formatINR(m.price)}</p>
+                    </div>
+                    <Button size="icon" variant="ghost" className="rounded-full">
+                      <Plus className="h-4 w-4" />
+                    </Button>
+                  </CardContent>
+                </Card>
+              </motion.div>
+            ))}
+          </div>
+        </div>
+
+        {/* Order panel */}
+        <Card className="sticky top-20 h-fit">
+          <CardContent className="p-4">
+            <div className="mb-3 flex items-center justify-between">
+              <p className="font-display font-semibold">Current Order</p>
+              {selectedTable && <Badge variant="secondary">Table {selectedTable}</Badge>}
+            </div>
+
+            <ScrollArea className="h-[320px] pr-2">
+              <AnimatePresence initial={false}>
+                {cart.length === 0 && (
+                  <p className="py-12 text-center text-sm text-muted-foreground">No items yet. Tap a dish to add.</p>
+                )}
+                {cart.map((item) => (
+                  <motion.div
+                    key={item.id}
+                    layout
+                    initial={{ opacity: 0, x: 20 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    exit={{ opacity: 0, x: -20 }}
+                    className="mb-2 flex items-center gap-2 rounded-lg border p-2"
+                  >
+                    <div className="flex-1">
+                      <p className="text-sm font-medium">{item.name}</p>
+                      <p className="text-xs text-muted-foreground">{formatINR(item.price)}</p>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => updateQty(item.id, -1)}>
+                        <Minus className="h-3 w-3" />
+                      </Button>
+                      <span className="w-6 text-center text-sm font-semibold">{item.qty}</span>
+                      <Button size="icon" variant="outline" className="h-7 w-7" onClick={() => updateQty(item.id, 1)}>
+                        <Plus className="h-3 w-3" />
+                      </Button>
+                    </div>
+                    <Button size="icon" variant="ghost" className="h-7 w-7" onClick={() => removeItem(item.id)}>
+                      <Trash2 className="h-3 w-3 text-destructive" />
+                    </Button>
+                  </motion.div>
+                ))}
+              </AnimatePresence>
+            </ScrollArea>
+
+            <div className="mt-3 space-y-2 border-t pt-3">
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Subtotal</span>
+                <span className="font-medium">{formatINR(total)}</span>
+              </div>
+              <div className="flex justify-between text-sm">
+                <span className="text-muted-foreground">Tax (5%)</span>
+                <span className="font-medium">{formatINR(Math.round(total * 0.05))}</span>
+              </div>
+              <div className="flex justify-between border-t pt-2">
+                <span className="font-display font-semibold">Total</span>
+                <span className="font-display text-lg font-bold">{formatINR(Math.round(total * 1.05))}</span>
+              </div>
+              <Button size="lg" className="mt-2 w-full" onClick={placeOrder}>
+                <Send className="mr-2 h-4 w-4" /> Place Order
+              </Button>
+            </div>
+          </CardContent>
+        </Card>
+      </div>
+    </DashboardLayout>
+  );
+}
