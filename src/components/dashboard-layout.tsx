@@ -30,7 +30,8 @@ interface DashboardLayoutProps {
 function AppSidebar({ navItems, brandLabel }: { navItems: NavItem[]; brandLabel: string }) {
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
-  const pathname = useRouterState({ select: (r) => r.location.pathname });
+  const location = useRouterState({ select: (r) => r.location });
+  const currentPath = location.pathname + location.search;
 
   return (
     <Sidebar collapsible="icon">
@@ -54,7 +55,7 @@ function AppSidebar({ navItems, brandLabel }: { navItems: NavItem[]; brandLabel:
           <SidebarGroupContent>
             <SidebarMenu>
               {navItems.map((item) => {
-                const active = pathname === item.url;
+                const active = currentPath === item.url;
                 return (
                   <SidebarMenuItem key={item.url}>
                     <SidebarMenuButton asChild isActive={active}>
@@ -123,7 +124,9 @@ export function DashboardLayout({ role, navItems, brandLabel, children }: Dashbo
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />
-                <DropdownMenuItem><UserIcon className="mr-2 h-4 w-4" /> Profile</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate({ to: "/profile" })}>
+                  <UserIcon className="mr-2 h-4 w-4" /> Profile
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   onClick={async () => {
                     await signOut();

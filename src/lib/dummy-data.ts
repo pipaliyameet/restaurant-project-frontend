@@ -103,6 +103,12 @@ export const billableOrders = [
   ]},
 ];
 
+export const orderHistory = [
+  { id: "h201", table: 4, placedAt: "Yesterday 8:12 PM", total: 1290, items: 4, status: "Paid" },
+  { id: "h202", table: 11, placedAt: "Yesterday 7:45 PM", total: 940, items: 3, status: "Paid" },
+  { id: "h203", table: 5, placedAt: "Today 12:28 PM", total: 1560, items: 5, status: "Paid" },
+];
+
 export const topItems = [
   { name: "Margherita Pizza", sold: 142 },
   { name: "Chicken Burger", sold: 118 },

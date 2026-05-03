@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as WaiterRouteImport } from './routes/waiter'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as RestaurantRouteImport } from './routes/restaurant'
+import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as ChefRouteImport } from './routes/chef'
 import { Route as CashierRouteImport } from './routes/cashier'
@@ -31,6 +32,11 @@ const SignupRoute = SignupRouteImport.update({
 const RestaurantRoute = RestaurantRouteImport.update({
   id: '/restaurant',
   path: '/restaurant',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ProfileRoute = ProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
   getParentRoute: () => rootRouteImport,
 } as any)
 const LoginRoute = LoginRouteImport.update({
@@ -65,6 +71,7 @@ export interface FileRoutesByFullPath {
   '/cashier': typeof CashierRoute
   '/chef': typeof ChefRoute
   '/login': typeof LoginRoute
+  '/profile': typeof ProfileRoute
   '/restaurant': typeof RestaurantRoute
   '/signup': typeof SignupRoute
   '/waiter': typeof WaiterRoute
@@ -75,6 +82,7 @@ export interface FileRoutesByTo {
   '/cashier': typeof CashierRoute
   '/chef': typeof ChefRoute
   '/login': typeof LoginRoute
+  '/profile': typeof ProfileRoute
   '/restaurant': typeof RestaurantRoute
   '/signup': typeof SignupRoute
   '/waiter': typeof WaiterRoute
@@ -86,6 +94,7 @@ export interface FileRoutesById {
   '/cashier': typeof CashierRoute
   '/chef': typeof ChefRoute
   '/login': typeof LoginRoute
+  '/profile': typeof ProfileRoute
   '/restaurant': typeof RestaurantRoute
   '/signup': typeof SignupRoute
   '/waiter': typeof WaiterRoute
@@ -98,6 +107,7 @@ export interface FileRouteTypes {
     | '/cashier'
     | '/chef'
     | '/login'
+    | '/profile'
     | '/restaurant'
     | '/signup'
     | '/waiter'
@@ -108,6 +118,7 @@ export interface FileRouteTypes {
     | '/cashier'
     | '/chef'
     | '/login'
+    | '/profile'
     | '/restaurant'
     | '/signup'
     | '/waiter'
@@ -118,6 +129,7 @@ export interface FileRouteTypes {
     | '/cashier'
     | '/chef'
     | '/login'
+    | '/profile'
     | '/restaurant'
     | '/signup'
     | '/waiter'
@@ -129,6 +141,7 @@ export interface RootRouteChildren {
   CashierRoute: typeof CashierRoute
   ChefRoute: typeof ChefRoute
   LoginRoute: typeof LoginRoute
+  ProfileRoute: typeof ProfileRoute
   RestaurantRoute: typeof RestaurantRoute
   SignupRoute: typeof SignupRoute
   WaiterRoute: typeof WaiterRoute
@@ -155,6 +168,13 @@ declare module '@tanstack/react-router' {
       path: '/restaurant'
       fullPath: '/restaurant'
       preLoaderRoute: typeof RestaurantRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/profile': {
+      id: '/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof ProfileRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/login': {
@@ -201,6 +221,7 @@ const rootRouteChildren: RootRouteChildren = {
   CashierRoute: CashierRoute,
   ChefRoute: ChefRoute,
   LoginRoute: LoginRoute,
+  ProfileRoute: ProfileRoute,
   RestaurantRoute: RestaurantRoute,
   SignupRoute: SignupRoute,
   WaiterRoute: WaiterRoute,
@@ -208,3 +229,12 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
+import type { getRouter } from './router.tsx'
+import type { createStart } from '@tanstack/react-start'
+declare module '@tanstack/react-start' {
+  interface Register {
+    ssr: true
+    router: Awaited<ReturnType<typeof getRouter>>
+  }
+}
