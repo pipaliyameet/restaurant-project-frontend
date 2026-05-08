@@ -1,0 +1,286 @@
+export type AppRole = "main_admin" | "restaurant_admin" | "waiter" | "chef" | "cashier";
+
+export type BackendUser = {
+  id: string;
+  name: string;
+  email: string;
+  role: AppRole;
+  restaurantId?: string | Record<string, unknown>;
+  phone?: string;
+  location?: string;
+  shift?: string;
+  createdAt?: string;
+  updatedAt?: string;
+  isActive?: boolean;
+};
+
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL ?? "http://localhost:5001";
+const TOKEN_KEY = "SERVIA_AUTH_TOKEN";
+
+const getStoredToken = () => {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(TOKEN_KEY);
+};
+
+export const saveToken = (token: string | null) => {
+  if (typeof window === "undefined") return;
+  if (token) {
+    window.localStorage.setItem(TOKEN_KEY, token);
+  } else {
+    window.localStorage.removeItem(TOKEN_KEY);
+  }
+};
+
+const buildUrl = (path: string) => {
+  return path.startsWith("http") ? path : `${API_BASE_URL}${path}`;
+};
+
+const parseResponse = async (response: Response) => {
+  const text = await response.text();
+  let data: any = {};
+  try {
+    data = text ? JSON.parse(text) : {};
+  } catch {
+    throw new Error("Invalid JSON response from API");
+  }
+
+  if (!response.ok) {
+    const message = data?.message || response.statusText || "Request failed";
+    throw new Error(typeof message === "string" ? message : JSON.stringify(message));
+  }
+
+  return data;
+};
+
+export const fetchJson = async (path: string, init: RequestInit = {}) => {
+  const url = buildUrl(path);
+  const headers = {
+    "Content-Type": "application/json",
+    ...(init.headers ?? {}),
+  } as Record<string, string>;
+
+  const response = await fetch(url, {
+    ...init,
+    headers,
+  });
+
+  return parseResponse(response);
+};
+
+export const authFetch = async (path: string, init: RequestInit = {}) => {
+  const token = getStoredToken();
+  const headers = {
+    "Content-Type": "application/json",
+    ...(init.headers ?? {}),
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+  } as Record<string, string>;
+
+  const response = await fetch(buildUrl(path), {
+    ...init,
+    headers,
+  });
+
+  return parseResponse(response);
+};
+
+export const loginUser = async (email: string, password: string) => {
+  return fetchJson("/api/auth/login", {
+    method: "POST",
+    body: JSON.stringify({ email, password }),
+  });
+};
+
+export const signupUser = async (
+  name: string,
+  email: string,
+  password: string,
+  role: AppRole,
+) => {
+  return fetchJson("/api/auth/signup", {
+    method: "POST",
+    body: JSON.stringify({ name, email, password, role }),
+  });
+};
+
+export const getCurrentUser = async () => {
+  return authFetch("/api/auth/me", {
+    method: "GET",
+  });
+};
+
+export const updateUser = async (userId: string, data: Partial<BackendUser>) => {
+  return authFetch(`/api/users/${userId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+};
+
+export const adminCreateUser = async (data: {
+  name: string;
+  email: string;
+  password?: string;
+  role: AppRole;
+  restaurantId?: string;
+  shift?: string;
+}) => {
+  return authFetch("/api/users", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+};
+
+// Restaurant APIs
+export const getRestaurants = async () => {
+  return authFetch("/api/restaurants", { method: "GET" });
+};
+
+export const createRestaurant = async (data: {
+  name: string;
+  location: string;
+  phone: string;
+  email?: string;
+  description?: string;
+}) => {
+  return authFetch("/api/restaurants", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+};
+
+export const getRestaurantById = async (restaurantId: string) => {
+  return authFetch(`/api/restaurants/${restaurantId}`, { method: "GET" });
+};
+
+export const updateRestaurant = async (
+  restaurantId: string,
+  data: Record<string, unknown>,
+) => {
+  return authFetch(`/api/restaurants/${restaurantId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+};
+
+export const deleteRestaurant = async (restaurantId: string) => {
+  return authFetch(`/api/restaurants/${restaurantId}`, { method: "DELETE" });
+};
+
+// Menu APIs
+export const getMenuItems = async (restaurantId: string, page = 1, limit = 20) => {
+  return authFetch(`/api/menu/restaurant/${restaurantId}?page=${page}&limit=${limit}`, {
+    method: "GET",
+  });
+};
+
+export const createMenuItem = async (data: {
+  restaurantId: string;
+  name: string;
+  price: number;
+  category: string;
+  description?: string;
+  isAvailable?: boolean;
+  fulfillmentOwner?: "KITCHEN" | "WAITER";
+}) => {
+  return authFetch("/api/menu", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+};
+
+export const updateMenuItem = async (menuItemId: string, data: Record<string, unknown>) => {
+  return authFetch(`/api/menu/${menuItemId}`, {
+    method: "PUT",
+    body: JSON.stringify(data),
+  });
+};
+
+export const deleteMenuItem = async (menuItemId: string) => {
+  return authFetch(`/api/menu/${menuItemId}`, { method: "DELETE" });
+};
+
+// Order APIs
+export const getOrders = async (restaurantId: string, page = 1, limit = 20) => {
+  return authFetch(`/api/orders/restaurant/${restaurantId}?page=${page}&limit=${limit}`, {
+    method: "GET",
+  });
+};
+
+export const getOrdersByTable = async (restaurantId: string, tableNumber: number, page = 1, limit = 20) => {
+  return authFetch(`/api/orders/restaurant/${restaurantId}/table/${tableNumber}?page=${page}&limit=${limit}`, {
+    method: "GET",
+  });
+};
+
+export const createOrder = async (data: {
+  restaurantId: string;
+  tableNumber?: string;
+  items: Array<{ menuItemId: string; quantity: number; specialInstructions?: string }>;
+}) => {
+  return authFetch("/api/orders", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+};
+
+export const addItemToOrder = async (
+  orderId: string,
+  menuItemId: string,
+  quantity: number,
+  specialInstructions?: string,
+) => {
+  return authFetch(`/api/orders/${orderId}/items`, {
+    method: "POST",
+    body: JSON.stringify({ menuItemId, quantity, specialInstructions }),
+  });
+};
+
+export const updateOrderStatus = async (
+  orderId: string,
+  status: string,
+  kitchenBatch?: string,
+  itemIds?: string[],
+) => {
+  return authFetch(`/api/orders/${orderId}/status`, {
+    method: "PUT",
+    body: JSON.stringify({ status, kitchenBatch, itemIds }),
+  });
+};
+
+export const removeItemFromOrder = async (orderId: string, itemId: string) => {
+  return authFetch(`/api/orders/${orderId}/items/${itemId}`, {
+    method: "DELETE",
+  });
+};
+
+export const completeOrder = async (orderId: string) => {
+  return authFetch(`/api/orders/${orderId}/complete`, {
+    method: "PUT",
+  });
+};
+
+// User/Staff APIs
+export const getUsersByRestaurant = async (restaurantId: string, page = 1, limit = 20) => {
+  return authFetch(`/api/users/restaurant/${restaurantId}?page=${page}&limit=${limit}`, {
+    method: "GET",
+  });
+};
+
+export const getAllUsers = async (page = 1, limit = 20) => {
+  return authFetch(`/api/users?page=${page}&limit=${limit}`, { method: "GET" });
+};
+
+export const deactivateUser = async (userId: string) => {
+  return authFetch(`/api/users/${userId}/deactivate`, {
+    method: "PUT",
+  });
+};
+
+export const activateUser = async (userId: string) => {
+  return authFetch(`/api/users/${userId}/activate`, {
+    method: "PUT",
+  });
+};
+
+export const deleteUser = async (userId: string) => {
+  return authFetch(`/api/users/${userId}`, { method: "DELETE" });
+};

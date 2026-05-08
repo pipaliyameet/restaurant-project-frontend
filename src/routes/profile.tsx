@@ -4,8 +4,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
-import { useAuth, ROLE_LABELS } from "@/lib/auth-context";
-import { Mail, Phone, MapPin, Edit2, Save, X, Loader2 } from "lucide-react";
+import { isAppRole, useAuth, ROLE_LABELS } from "@/lib/auth-context";
+import { Mail, Phone, MapPin, Edit2, Save, X, Loader2, LogOut } from "lucide-react";
 import { toast } from "sonner";
 
 export const Route = createFileRoute("/profile")({
@@ -14,19 +14,35 @@ export const Route = createFileRoute("/profile")({
 });
 
 function ProfilePage() {
-  const { user, role, loading } = useAuth();
+  const { user, role, loading, updateProfile, signOut } = useAuth();
   const navigate = useNavigate();
   const [isEditing, setIsEditing] = useState(false);
-  const [fullName, setFullName] = useState(user?.user_metadata?.full_name || "");
-  const [phone, setPhone] = useState(user?.user_metadata?.phone || "");
-  const [location, setLocation] = useState(user?.user_metadata?.location || "");
+  const [fullName, setFullName] = useState(user?.name || "");
+  const [phone, setPhone] = useState(user?.phone || "");
+  const [location, setLocation] = useState(user?.location || "");
 
   const initials = (fullName || user?.email || "U")
-    .split(" ").map((s: string) => s[0]).join("").slice(0, 2).toUpperCase();
+    .split(" ")
+    .map((s: string) => s[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
 
-  const handleSave = () => {
-    toast.success("Profile updated successfully");
-    setIsEditing(false);
+  const handleSave = async () => {
+    if (!user) return;
+    try {
+      await updateProfile({ name: fullName, phone, location });
+      toast.success("Profile updated successfully");
+      setIsEditing(false);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Unable to update profile");
+    }
+  };
+
+  const handleLogout = async () => {
+    await signOut();
+    toast.success("Logged out successfully");
+    navigate({ to: "/login" });
   };
 
   // Check if user is authenticated
@@ -35,6 +51,12 @@ function ProfilePage() {
       navigate({ to: "/login" });
     }
   }, [user, loading, navigate]);
+
+  useEffect(() => {
+    setFullName(user?.name || "");
+    setPhone(user?.phone || "");
+    setLocation(user?.location || "");
+  }, [user]);
 
   if (loading) {
     return (
@@ -55,7 +77,9 @@ function ProfilePage() {
         <CardHeader className="flex flex-row items-start justify-between space-y-0">
           <div className="space-y-1">
             <CardTitle className="text-2xl font-display">My Profile</CardTitle>
-            <p className="text-sm text-muted-foreground">Manage your account information and preferences</p>
+            <p className="text-sm text-muted-foreground">
+              Manage your account information and preferences
+            </p>
           </div>
           <Button
             variant={isEditing ? "outline" : "default"}
@@ -96,7 +120,9 @@ function ProfilePage() {
                 </AvatarFallback>
               </Avatar>
               {!isEditing && (
-                <Button variant="outline" size="sm">Change Photo</Button>
+                <Button variant="outline" size="sm">
+                  Change Photo
+                </Button>
               )}
             </div>
 
@@ -158,9 +184,9 @@ function ProfilePage() {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  setFullName(user?.user_metadata?.full_name || "");
-                  setPhone(user?.user_metadata?.phone || "");
-                  setLocation(user?.user_metadata?.location || "");
+                  setFullName(user?.name || "");
+                  setPhone(user?.phone || "");
+                  setLocation(user?.location || "");
                   setIsEditing(false);
                 }}
               >
@@ -181,7 +207,7 @@ function ProfilePage() {
             <div className="space-y-2">
               <p className="text-sm font-medium text-muted-foreground">Current Role</p>
               <Badge variant="default" className="inline-block">
-                {role ? ROLE_LABELS[role] : "Loading..."}
+                {isAppRole(role) ? ROLE_LABELS[role] : "Loading..."}
               </Badge>
             </div>
             <div className="space-y-2">
@@ -198,9 +224,13 @@ function ProfilePage() {
           <div className="space-y-2 border-t pt-4">
             <p className="text-sm font-medium text-muted-foreground">Member Since</p>
             <p className="text-sm">
-              {user?.created_at ? new Date(user.created_at).toLocaleDateString("en-IN", {
-                year: "numeric", month: "long", day: "numeric",
-              }) : "—"}
+              {user?.createdAt
+                ? new Date(user.createdAt).toLocaleDateString("en-IN", {
+                    year: "numeric",
+                    month: "long",
+                    day: "numeric",
+                  })
+                : "—"}
             </p>
           </div>
         </CardContent>
@@ -268,6 +298,13 @@ function ProfilePage() {
           </Button>
         </CardContent>
       </Card>
+
+      <footer className="border-t pt-4">
+        <Button variant="destructive" className="w-full justify-center" onClick={handleLogout}>
+          <LogOut className="mr-2 h-4 w-4" />
+          Logout
+        </Button>
+      </footer>
     </div>
   );
 }

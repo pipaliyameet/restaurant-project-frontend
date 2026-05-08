@@ -1,20 +1,34 @@
 import { Link, useRouterState, useNavigate } from "@tanstack/react-router";
 import { motion } from "framer-motion";
 import {
-  Sidebar, SidebarContent, SidebarGroup, SidebarGroupContent, SidebarGroupLabel,
-  SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarHeader, SidebarFooter,
-  SidebarProvider, SidebarTrigger, useSidebar,
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupContent,
+  SidebarGroupLabel,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarHeader,
+  SidebarFooter,
+  SidebarProvider,
+  SidebarTrigger,
+  useSidebar,
 } from "@/components/ui/sidebar";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import {
-  DropdownMenu, DropdownMenuContent, DropdownMenuItem,
-  DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { Bell, ChefHat, LogOut, User as UserIcon } from "lucide-react";
 import { ThemeToggle } from "@/components/theme-provider";
-import { useAuth, ROLE_LABELS, type AppRole } from "@/lib/auth-context";
+import { isAppRole, useAuth, ROLE_LABELS, type AppRole } from "@/lib/auth-context";
 import { toast } from "sonner";
 import type { ReactNode, ComponentType } from "react";
 
@@ -31,7 +45,7 @@ function AppSidebar({ navItems, brandLabel }: { navItems: NavItem[]; brandLabel:
   const { state } = useSidebar();
   const collapsed = state === "collapsed";
   const location = useRouterState({ select: (r) => r.location });
-  const currentPath = location.pathname + location.search;
+  const currentPath = location.pathname + location.searchStr;
 
   return (
     <Sidebar collapsible="icon">
@@ -43,7 +57,9 @@ function AppSidebar({ navItems, brandLabel }: { navItems: NavItem[]; brandLabel:
           {!collapsed && (
             <div className="flex flex-col leading-tight">
               <span className="font-display text-base font-bold">Servia</span>
-              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">{brandLabel}</span>
+              <span className="text-[10px] uppercase tracking-wider text-muted-foreground">
+                {brandLabel}
+              </span>
             </div>
           )}
         </div>
@@ -73,9 +89,7 @@ function AppSidebar({ navItems, brandLabel }: { navItems: NavItem[]; brandLabel:
       </SidebarContent>
 
       <SidebarFooter className="border-t p-2">
-        {!collapsed && (
-          <p className="px-2 text-[11px] text-muted-foreground">v1.0 · Servia RMS</p>
-        )}
+        {!collapsed && <p className="px-2 text-[11px] text-muted-foreground">v1.0 · Servia RMS</p>}
       </SidebarFooter>
     </Sidebar>
   );
@@ -85,8 +99,13 @@ export function DashboardLayout({ role, navItems, brandLabel, children }: Dashbo
   const { user, signOut } = useAuth();
   const navigate = useNavigate();
 
-  const initials = (user?.user_metadata?.full_name || user?.email || "U")
-    .split(" ").map((s: string) => s[0]).join("").slice(0, 2).toUpperCase();
+  const initials = (user?.name || user?.email || "U")
+    .split(" ")
+    .map((s: string) => s[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+  const roleLabel = isAppRole(role) ? ROLE_LABELS[role] : "Unknown role";
 
   return (
     <SidebarProvider>
@@ -97,7 +116,9 @@ export function DashboardLayout({ role, navItems, brandLabel, children }: Dashbo
           <header className="sticky top-0 z-30 flex h-14 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
             <SidebarTrigger />
             <div className="flex-1">
-              <Badge variant="secondary" className="font-medium">{ROLE_LABELS[role]}</Badge>
+              <Badge variant="secondary" className="font-medium">
+                {roleLabel}
+              </Badge>
             </div>
 
             <Button variant="ghost" size="icon" aria-label="Notifications" className="relative">
@@ -119,8 +140,10 @@ export function DashboardLayout({ role, navItems, brandLabel, children }: Dashbo
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>
                   <div className="flex flex-col">
-                    <span className="text-sm font-medium">{user?.user_metadata?.full_name || user?.email}</span>
-                    <span className="text-xs text-muted-foreground">{ROLE_LABELS[role]}</span>
+                    <span className="text-sm font-medium">
+                      {user?.name || user?.email}
+                    </span>
+                    <span className="text-xs text-muted-foreground">{roleLabel}</span>
                   </div>
                 </DropdownMenuLabel>
                 <DropdownMenuSeparator />

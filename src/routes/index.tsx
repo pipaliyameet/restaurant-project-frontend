@@ -3,13 +3,17 @@ import { useEffect } from "react";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
 import { ChefHat, Utensils, Users, Wallet, ArrowRight, ShieldCheck } from "lucide-react";
-import { useAuth, ROLE_HOMES } from "@/lib/auth-context";
+import { isAppRole, useAuth, ROLE_HOMES } from "@/lib/auth-context";
 
 export const Route = createFileRoute("/")({
   head: () => ({
     meta: [
       { title: "Servia — Restaurant Management System" },
-      { name: "description", content: "Run your restaurant end-to-end: orders, kitchen, billing, staff, and multi-restaurant control — in one beautiful workspace." },
+      {
+        name: "description",
+        content:
+          "Run your restaurant end-to-end: orders, kitchen, billing, staff, and multi-restaurant control — in one beautiful workspace.",
+      },
     ],
   }),
   component: Landing,
@@ -20,14 +24,32 @@ function Landing() {
   const navigate = useNavigate();
 
   useEffect(() => {
-    if (!loading && user && role) navigate({ to: ROLE_HOMES[role] });
+    if (!loading && user && isAppRole(role)) {
+      navigate({ to: ROLE_HOMES[role] });
+    }
   }, [user, role, loading, navigate]);
 
   const features = [
-    { icon: Utensils, title: "Lightning order taking", text: "Touch-friendly waiter UI optimized for live service." },
-    { icon: ChefHat, title: "Kitchen workflow", text: "Color-coded tickets that keep the line moving." },
-    { icon: Wallet, title: "Accurate billing", text: "Tax, splits, and printable invoices in two clicks." },
-    { icon: Users, title: "Staff & multi-restaurant", text: "Manage roles, restaurants, and analytics centrally." },
+    {
+      icon: Utensils,
+      title: "Lightning order taking",
+      text: "Touch-friendly waiter UI optimized for live service.",
+    },
+    {
+      icon: ChefHat,
+      title: "Kitchen workflow",
+      text: "Color-coded tickets that keep the line moving.",
+    },
+    {
+      icon: Wallet,
+      title: "Accurate billing",
+      text: "Tax, splits, and printable invoices in two clicks.",
+    },
+    {
+      icon: Users,
+      title: "Staff & multi-restaurant",
+      text: "Manage roles, restaurants, and analytics centrally.",
+    },
   ];
 
   return (
@@ -40,8 +62,12 @@ function Landing() {
           <span className="font-display text-xl font-bold">Servia</span>
         </div>
         <div className="flex items-center gap-2">
-          <Button variant="ghost" asChild><Link to="/login">Sign in</Link></Button>
-          <Button asChild><Link to="/signup">Get started</Link></Button>
+          <Button variant="ghost" asChild>
+            <Link to="/login">Sign in</Link>
+          </Button>
+          <Button asChild>
+            <Link to="/signup">Get started</Link>
+          </Button>
         </div>
       </header>
 
@@ -56,15 +82,21 @@ function Landing() {
             <ShieldCheck className="h-3 w-3 text-success" /> Role-based · 5 dedicated workspaces
           </span>
           <h1 className="mt-6 font-display text-4xl font-bold tracking-tight md:text-6xl">
-            Run your restaurant<br />
-            <span className="bg-gradient-brand bg-clip-text text-transparent">like a pro line cook</span>
+            Run your restaurant
+            <br />
+            <span className="bg-gradient-brand bg-clip-text text-transparent">
+              like a pro line cook
+            </span>
           </h1>
           <p className="mx-auto mt-5 max-w-xl text-base text-muted-foreground md:text-lg">
-            One platform. Five purpose-built dashboards. From the kitchen pass to the cashier counter — Servia keeps every role in flow.
+            One platform. Five purpose-built dashboards. From the kitchen pass to the cashier
+            counter — Servia keeps every role in flow.
           </p>
           <div className="mt-8 flex flex-wrap justify-center gap-3">
             <Button size="lg" asChild>
-              <Link to="/signup">Start free <ArrowRight className="ml-2 h-4 w-4" /></Link>
+              <Link to="/signup">
+                Start free <ArrowRight className="ml-2 h-4 w-4" />
+              </Link>
             </Button>
             <Button size="lg" variant="outline" asChild>
               <Link to="/login">Sign in</Link>

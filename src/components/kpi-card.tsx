@@ -12,7 +12,14 @@ interface KpiCardProps {
   index?: number;
 }
 
-export function KpiCard({ label, value, icon: Icon, delta, trend = "up", index = 0 }: KpiCardProps) {
+export function KpiCard({
+  label,
+  value,
+  icon: Icon,
+  delta,
+  trend = "up",
+  index = 0,
+}: KpiCardProps) {
   return (
     <motion.div
       initial={{ opacity: 0, y: 12 }}
@@ -23,13 +30,17 @@ export function KpiCard({ label, value, icon: Icon, delta, trend = "up", index =
         <CardContent className="p-5">
           <div className="flex items-start justify-between">
             <div>
-              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">{label}</p>
+              <p className="text-xs font-medium uppercase tracking-wider text-muted-foreground">
+                {label}
+              </p>
               <p className="mt-2 font-display text-3xl font-bold tracking-tight">{value}</p>
               {delta && (
-                <p className={cn(
-                  "mt-1 text-xs font-medium",
-                  trend === "up" ? "text-success" : "text-destructive"
-                )}>
+                <p
+                  className={cn(
+                    "mt-1 text-xs font-medium",
+                    trend === "up" ? "text-success" : "text-destructive",
+                  )}
+                >
                   {trend === "up" ? "↑" : "↓"} {delta}
                 </p>
               )}
@@ -44,7 +55,15 @@ export function KpiCard({ label, value, icon: Icon, delta, trend = "up", index =
   );
 }
 
-export function PageHeader({ title, subtitle, action }: { title: string; subtitle?: string; action?: React.ReactNode }) {
+export function PageHeader({
+  title,
+  subtitle,
+  action,
+}: {
+  title: string;
+  subtitle?: string;
+  action?: React.ReactNode;
+}) {
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>

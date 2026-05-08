@@ -33,17 +33,37 @@ export const Route = createRootRoute({
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
       { title: "Servia — Restaurant Management System" },
-      { name: "description", content: "All-in-one restaurant operations: orders, kitchen, billing, staff, and multi-restaurant control." },
+      {
+        name: "description",
+        content:
+          "All-in-one restaurant operations: orders, kitchen, billing, staff, and multi-restaurant control.",
+      },
       { name: "author", content: "Servia" },
       { property: "og:title", content: "Servia — Restaurant Management System" },
-      { property: "og:description", content: "All-in-one restaurant operations: orders, kitchen, billing, staff, and multi-restaurant control." },
+      {
+        property: "og:description",
+        content:
+          "All-in-one restaurant operations: orders, kitchen, billing, staff, and multi-restaurant control.",
+      },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:site", content: "@Lovable" },
       { name: "twitter:title", content: "Servia — Restaurant Management System" },
-      { name: "twitter:description", content: "All-in-one restaurant operations: orders, kitchen, billing, staff, and multi-restaurant control." },
-      { property: "og:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/84ef20c6-c884-4b54-bc39-1dbecffbf97d/id-preview-143a9cf2--c3bcaa17-9d25-42eb-93ce-ddaf17e68345.lovable.app-1777733753550.png" },
-      { name: "twitter:image", content: "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/84ef20c6-c884-4b54-bc39-1dbecffbf97d/id-preview-143a9cf2--c3bcaa17-9d25-42eb-93ce-ddaf17e68345.lovable.app-1777733753550.png" },
+      {
+        name: "twitter:description",
+        content:
+          "All-in-one restaurant operations: orders, kitchen, billing, staff, and multi-restaurant control.",
+      },
+      {
+        property: "og:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/84ef20c6-c884-4b54-bc39-1dbecffbf97d/id-preview-143a9cf2--c3bcaa17-9d25-42eb-93ce-ddaf17e68345.lovable.app-1777733753550.png",
+      },
+      {
+        name: "twitter:image",
+        content:
+          "https://pub-bb2e103a32db4e198524a2e9ed8f35b4.r2.dev/84ef20c6-c884-4b54-bc39-1dbecffbf97d/id-preview-143a9cf2--c3bcaa17-9d25-42eb-93ce-ddaf17e68345.lovable.app-1777733753550.png",
+      },
     ],
     links: [
       {
