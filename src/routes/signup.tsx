@@ -5,16 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { ChefHat, Loader2, Eye, EyeOff } from "lucide-react";
 import { toast } from "sonner";
-import { isAppRole, useAuth, ROLE_HOMES, ROLE_LABELS, type AppRole } from "@/lib/auth-context";
+import { isAppRole, useAuth, ROLE_HOMES } from "@/lib/auth-context";
 
 export const Route = createFileRoute("/signup")({
   head: () => ({ meta: [{ title: "Create account — Servia" }] }),
@@ -23,11 +16,10 @@ export const Route = createFileRoute("/signup")({
 
 function SignupPage() {
   const navigate = useNavigate();
-  const { user, role: currentRole, loading: authLoading, signUp } = useAuth();
+  const { user, role: currentRole, loading: authLoading } = useAuth();
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [role, setRole] = useState<AppRole>("waiter");
   const [loading, setLoading] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   useEffect(() => {
@@ -40,8 +32,12 @@ function SignupPage() {
     e.preventDefault();
     setLoading(true);
     try {
-      await signUp(fullName, email, password, role);
-      toast.success("Account created! Signing you in…");
+      void fullName;
+      void email;
+      void password;
+      toast.error(
+        "Public signup is disabled. Ask your restaurant admin to create a staff account.",
+      );
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Signup failed");
     } finally {
@@ -114,24 +110,10 @@ function SignupPage() {
                   </button>
                 </div>
               </div>
-              <div className="space-y-1.5">
-                <Label>Role</Label>
-                <Select value={role} onValueChange={(v) => setRole(v as AppRole)}>
-                  <SelectTrigger>
-                    <SelectValue />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {(Object.keys(ROLE_LABELS) as AppRole[]).map((r) => (
-                      <SelectItem key={r} value={r}>
-                        {ROLE_LABELS[r]}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-                <p className="text-xs text-muted-foreground">
-                  Pick the dashboard you'd like to explore.
-                </p>
-              </div>
+              <p className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground">
+                Staff accounts are created by an administrator. This protects restaurant data and
+                prevents public role escalation.
+              </p>
               <Button type="submit" className="w-full" disabled={loading}>
                 {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
                 Create account

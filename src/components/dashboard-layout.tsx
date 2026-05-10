@@ -140,9 +140,7 @@ export function DashboardLayout({ role, navItems, brandLabel, children }: Dashbo
               <DropdownMenuContent align="end" className="w-56">
                 <DropdownMenuLabel>
                   <div className="flex flex-col">
-                    <span className="text-sm font-medium">
-                      {user?.name || user?.email}
-                    </span>
+                    <span className="text-sm font-medium">{user?.name || user?.email}</span>
                     <span className="text-xs text-muted-foreground">{roleLabel}</span>
                   </div>
                 </DropdownMenuLabel>

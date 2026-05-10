@@ -14,6 +14,16 @@ import {
   DialogDescription,
   DialogFooter,
 } from "@/components/ui/dialog";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -93,6 +103,38 @@ type AdminOrder = {
   totalAmount?: number;
   items?: AdminOrderItem[];
 };
+type AdminRestaurant = {
+  id?: string;
+  _id?: string;
+  name?: string;
+  status?: string;
+  location?: string;
+  address?: { city?: string };
+  staff?: number;
+  city?: string;
+  revenue?: number;
+};
+type AdminUser = {
+  id?: string;
+  _id?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+  restaurantId?: string | { id?: string; _id?: string };
+  isActive?: boolean;
+  createdAt?: string;
+};
+type DeleteTarget =
+  | { type: "restaurant"; id: string; name: string }
+  | { type: "user"; id: string; name: string };
+type BackendOrderResponse = {
+  data?: Array<
+    AdminOrder & {
+      _id?: string;
+      restaurantId?: string | { id?: string; _id?: string };
+    }
+  >;
+};
 type ChartPoint = {
   month: string;
   revenue?: number;
@@ -157,7 +199,7 @@ const buildMonthlyRevenue = (orders: AdminOrder[]): ChartPoint[] => {
   return monthLabels.map((month, index) => ({ month, revenue: totals[index] }));
 };
 
-const buildMonthlyUserGrowth = (users: any[]): ChartPoint[] => {
+const buildMonthlyUserGrowth = (users: AdminUser[]): ChartPoint[] => {
   const currentYear = new Date().getFullYear();
   let runningTotal = users.filter((user) => {
     if (!user.createdAt) return true;
@@ -197,12 +239,12 @@ const sectionMeta: Record<Section, { title: string; subtitle: string; actionLabe
 function AdminDashboard() {
   const { search } = useRouterState({ select: (r) => r.location });
   const section = getSection(search);
-  const [restaurantList, setRestaurantList] = useState<any[]>([]);
-  const [userList, setUserList] = useState<any[]>([]);
+  const [restaurantList, setRestaurantList] = useState<AdminRestaurant[]>([]);
+  const [userList, setUserList] = useState<AdminUser[]>([]);
   const [orderList, setOrderList] = useState<AdminOrder[]>([]);
   const [loadingData, setLoadingData] = useState(true);
   const [isAdminDialogOpen, setIsAdminDialogOpen] = useState(false);
-  const [newRestaurantForAdmin, setNewRestaurantForAdmin] = useState<any | null>(null);
+  const [newRestaurantForAdmin, setNewRestaurantForAdmin] = useState<AdminRestaurant | null>(null);
   const [adminName, setAdminName] = useState("");
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
@@ -225,6 +267,8 @@ function AdminDashboard() {
   });
   const [showAdminPassword, setShowAdminPassword] = useState(false);
   const [showInvitePassword, setShowInvitePassword] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<DeleteTarget | null>(null);
+  const [isDeleting, setIsDeleting] = useState(false);
 
   // Load restaurants and users from backend
   useEffect(() => {
@@ -232,15 +276,19 @@ function AdminDashboard() {
       setLoadingData(true);
       try {
         const [restaurantsRes, usersRes] = await Promise.all([getRestaurants(), getAllUsers()]);
-        const restaurants = restaurantsRes.data || restaurantsRes.pagination?.data || [];
+        const restaurants = (restaurantsRes.data ||
+          restaurantsRes.pagination?.data ||
+          []) as AdminRestaurant[];
         setRestaurantList(restaurants);
-        setUserList(usersRes.data || usersRes.pagination?.data || []);
+        setUserList((usersRes.data || usersRes.pagination?.data || []) as AdminUser[]);
         const orderResponses = await Promise.all(
-          restaurants.map((restaurant: any) => getOrders(restaurant._id || restaurant.id, 1, 1000)),
+          restaurants.map((restaurant) =>
+            getOrders(restaurant._id || restaurant.id || "", 1, 1000),
+          ),
         );
         setOrderList(
-          orderResponses.flatMap((response: any) =>
-            (response.data || []).map((order: any) => ({
+          (orderResponses as BackendOrderResponse[]).flatMap((response) =>
+            (response.data || []).map((order) => ({
               id: order._id || order.id,
               restaurantId:
                 typeof order.restaurantId === "object"
@@ -290,9 +338,9 @@ function AdminDashboard() {
 
   // Calculate staff count for each restaurant
   const restaurantsWithStaff = useMemo(() => {
-    return restaurantList.map((restaurant: any) => {
+    return restaurantList.map((restaurant) => {
       const restaurantId = restaurant._id || restaurant.id;
-      const staffCount = userList.filter((user: any) => {
+      const staffCount = userList.filter((user) => {
         const userRestaurantId =
           typeof user.restaurantId === "object"
             ? user.restaurantId?._id || user.restaurantId?.id
@@ -307,6 +355,30 @@ function AdminDashboard() {
       };
     });
   }, [restaurantList, userList, revenueByRestaurant]);
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+
+    setIsDeleting(true);
+    try {
+      if (deleteTarget.type === "restaurant") {
+        await deleteRestaurant(deleteTarget.id);
+        setRestaurantList((prev) =>
+          prev.filter((item) => (item._id || item.id) !== deleteTarget.id),
+        );
+      } else {
+        await deleteUser(deleteTarget.id);
+        setUserList((prev) => prev.filter((user) => (user._id || user.id) !== deleteTarget.id));
+      }
+
+      toast.success(`${deleteTarget.name} deleted`);
+      setDeleteTarget(null);
+    } catch (error) {
+      toast.error(`Failed to delete ${deleteTarget.name}`);
+    } finally {
+      setIsDeleting(false);
+    }
+  };
   const sectionInfo = sectionMeta[section];
 
   if (loadingData && section !== "dashboard") {
@@ -587,18 +659,17 @@ function AdminDashboard() {
                         <Button
                           size="icon"
                           variant="ghost"
-                          onClick={async () => {
-                            if (confirm(`Are you sure you want to delete ${r.name}?`)) {
-                              try {
-                                await deleteRestaurant(r._id || r.id);
-                                setRestaurantList((prev) =>
-                                  prev.filter((item) => (item._id || item.id) !== (r._id || r.id)),
-                                );
-                                toast.success(`${r.name} deleted`);
-                              } catch (error) {
-                                toast.error(`Failed to delete ${r.name}`);
-                              }
+                          onClick={() => {
+                            const restaurantId = r._id || r.id;
+                            if (!restaurantId) {
+                              toast.error("Restaurant id is missing");
+                              return;
                             }
+                            setDeleteTarget({
+                              type: "restaurant",
+                              id: restaurantId,
+                              name: r.name || "this restaurant",
+                            });
                           }}
                         >
                           <Trash2 className="h-4 w-4 text-destructive" />
@@ -694,24 +765,17 @@ function AdminDashboard() {
                             <Button
                               size="icon"
                               variant="ghost"
-                              onClick={async () => {
-                                if (
-                                  confirm(
-                                    `Are you sure you want to permanently delete ${u.name}? This action cannot be undone.`,
-                                  )
-                                ) {
-                                  try {
-                                    await deleteUser(u._id || u.id);
-                                    setUserList((prev) =>
-                                      prev.filter(
-                                        (user) => (user._id || user.id) !== (u._id || u.id),
-                                      ),
-                                    );
-                                    toast.success(`${u.name} deleted`);
-                                  } catch (error) {
-                                    toast.error(`Failed to delete ${u.name}`);
-                                  }
+                              onClick={() => {
+                                const userId = u._id || u.id;
+                                if (!userId) {
+                                  toast.error("User id is missing");
+                                  return;
                                 }
+                                setDeleteTarget({
+                                  type: "user",
+                                  id: userId,
+                                  name: u.name || "this user",
+                                });
                               }}
                               title="Delete user"
                             >
@@ -824,6 +888,61 @@ function AdminDashboard() {
           </Card>
         </div>
       )}
+      <AlertDialog
+        open={Boolean(deleteTarget)}
+        onOpenChange={(open) => {
+          if (!open && !isDeleting) {
+            setDeleteTarget(null);
+          }
+        }}
+      >
+        <AlertDialogContent className="max-w-md overflow-hidden rounded-2xl border-destructive/25 p-0 shadow-2xl">
+          <div className="border-b border-destructive/15 bg-destructive/10 px-6 py-5">
+            <div className="flex items-start gap-4">
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-destructive/15 text-destructive">
+                <Trash2 className="h-5 w-5" />
+              </div>
+              <AlertDialogHeader className="space-y-1 text-left">
+                <AlertDialogTitle className="font-display text-xl">
+                  Delete {deleteTarget?.type === "restaurant" ? "restaurant" : "user"}?
+                </AlertDialogTitle>
+                <AlertDialogDescription className="text-sm leading-6">
+                  This will permanently remove{" "}
+                  <span className="font-semibold text-foreground">{deleteTarget?.name}</span>.
+                  This action cannot be undone.
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+            </div>
+          </div>
+          <div className="space-y-4 px-6 py-5">
+            <div className="rounded-lg border border-destructive/20 bg-background px-4 py-3 text-sm text-muted-foreground">
+              Please confirm before continuing. Related access and records may no longer be
+              available from this admin panel.
+            </div>
+            <AlertDialogFooter className="gap-2 sm:space-x-0">
+              <AlertDialogCancel disabled={isDeleting}>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                className="bg-destructive text-destructive-foreground shadow-sm hover:bg-destructive/90"
+                disabled={isDeleting}
+                onClick={(event) => {
+                  event.preventDefault();
+                  void handleConfirmDelete();
+                }}
+              >
+                {isDeleting ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" />
+                    Deleting
+                  </>
+                ) : (
+                  "Delete"
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
+
       {/* Dialog: create Restaurant Admin after creating a restaurant */}
       <Dialog open={isAdminDialogOpen} onOpenChange={setIsAdminDialogOpen}>
         <DialogContent>

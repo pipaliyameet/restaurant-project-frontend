@@ -295,7 +295,8 @@ function ChefDashboard() {
     ready: orders.filter((o) => o.status === "ready").length,
   };
   const activeTickets = useMemo(
-    () => orders.filter((order) => activeKitchenStatuses.includes(order.status as ActiveKitchenStatus)),
+    () =>
+      orders.filter((order) => activeKitchenStatuses.includes(order.status as ActiveKitchenStatus)),
     [orders],
   );
   const visibleTickets = useMemo(() => {

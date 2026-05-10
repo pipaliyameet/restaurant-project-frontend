@@ -6,6 +6,7 @@ import { KpiCard, PageHeader } from "@/components/kpi-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
 import { toast } from "sonner";
 import {
@@ -40,11 +41,14 @@ import {
   Trash2,
   Eye,
   EyeOff,
+  Settings,
 } from "lucide-react";
 import {
   authFetch,
   getMenuItems,
   getOrders,
+  getRestaurantById,
+  updateRestaurant,
   getUsersByRestaurant,
   createMenuItem,
   updateMenuItem,
@@ -52,6 +56,8 @@ import {
   adminCreateUser,
   deleteUser,
   updateUser,
+  getPayments,
+  refundPayment,
 } from "@/lib/api";
 import { useAuth, type AppRole } from "@/lib/auth-context";
 import { formatINR } from "@/lib/utils";
@@ -72,9 +78,10 @@ const navItems: NavItem[] = [
   { title: "Bills", url: "/restaurant?section=bills", icon: ReceiptText },
   { title: "Staff", url: "/restaurant?section=staff", icon: Users },
   { title: "Reports", url: "/restaurant?section=reports", icon: FileBarChart },
+  { title: "Settings", url: "/restaurant?section=settings", icon: Settings },
 ];
 
-type Section = "dashboard" | "menu" | "orders" | "bills" | "staff" | "reports";
+type Section = "dashboard" | "menu" | "orders" | "bills" | "staff" | "reports" | "settings";
 type RestaurantOrderItem = {
   name: string;
   qty: number;
@@ -92,8 +99,80 @@ type RestaurantOrder = {
   server?: string;
   items: RestaurantOrderItem[];
 };
+type RestaurantPayment = {
+  id: string;
+  receiptNumber?: string;
+  orderId: string;
+  table: number;
+  server: string;
+  paymentMethod: string;
+  paidAt?: string;
+  subtotal: number;
+  gstAmount: number;
+  discount: number;
+  totalAmount: number;
+  status: string;
+};
+type MenuListItem = {
+  id: string;
+  _id?: string;
+  name: string;
+  price: number;
+  category: string;
+  image?: string;
+  description?: string;
+  isAvailable?: boolean;
+  available: boolean;
+};
+type StaffMember = {
+  id: string;
+  _id?: string;
+  name: string;
+  email: string;
+  role: string;
+  phone?: string;
+  shift?: string;
+};
+type BackendMenuListItem = Omit<MenuListItem, "id" | "available"> & {
+  id?: string;
+  _id?: string;
+};
+type BackendRestaurantOrder = Omit<RestaurantOrder, "id" | "table" | "placedAt" | "items"> & {
+  id?: string;
+  _id?: string;
+  tableNumber?: number;
+  table?: number;
+  createdBy?: string | { name?: string };
+  items?: Array<RestaurantOrderItem & BackendOrderItemLike & { quantity?: number }>;
+  placedAt?: string;
+};
+type BackendStaffMember = Omit<StaffMember, "id"> & { id?: string; _id?: string };
+type BackendPayment = Omit<RestaurantPayment, "id" | "orderId" | "table" | "server"> & {
+  id?: string;
+  _id?: string;
+  orderId?:
+    | string
+    | {
+        id?: string;
+        _id?: string;
+        tableNumber?: number;
+        createdBy?: { name?: string } | string;
+      };
+  createdAt?: string;
+};
+type RestaurantInfo = {
+  id: string;
+  name: string;
+  gstPercentage: number;
+  gstNumber: string;
+};
 
-function getOrderItemName(item: any) {
+type BackendOrderItemLike = {
+  name?: string;
+  menuItemId?: string | { name?: string };
+};
+
+function getOrderItemName(item: BackendOrderItemLike) {
   if (item.name) return item.name;
   if (typeof item.menuItemId === "object" && item.menuItemId?.name) return item.menuItemId.name;
   return "";
@@ -110,10 +189,10 @@ const isCompletedOrder = (order: RestaurantOrder) =>
 const getOrderSubtotal = (order: RestaurantOrder) =>
   order.items.reduce((sum, item) => sum + (item.price || 0) * (item.qty || 1), 0);
 
-const getOrderTotal = (order: RestaurantOrder) =>
+const getOrderTotal = (order: RestaurantOrder, gstPercentage = 5) =>
   order.totalAmount && order.totalAmount > 0
     ? order.totalAmount
-    : Math.round(getOrderSubtotal(order) * 1.05);
+    : Math.round(getOrderSubtotal(order) * (1 + gstPercentage / 100));
 
 const isToday = (dateValue?: string) => {
   if (!dateValue) return false;
@@ -130,9 +209,13 @@ function RestaurantDashboard() {
   const { search } = useRouterState({ select: (r) => r.location });
   const { user } = useAuth();
   const section = useMemo(() => getSection(search), [search]);
-  const [menuList, setMenuList] = useState<any[]>([]);
-  const [team, setTeam] = useState<any[]>([]);
+  const [menuList, setMenuList] = useState<MenuListItem[]>([]);
+  const [team, setTeam] = useState<StaffMember[]>([]);
   const [orders, setOrders] = useState<RestaurantOrder[]>([]);
+  const [payments, setPayments] = useState<RestaurantPayment[]>([]);
+  const [restaurantInfo, setRestaurantInfo] = useState<RestaurantInfo | null>(null);
+  const [taxForm, setTaxForm] = useState({ gstPercentage: "5", gstNumber: "" });
+  const [savingTax, setSavingTax] = useState(false);
   const [menuSearch, setMenuSearch] = useState("");
   const [orderFilter, setOrderFilter] = useState<"All" | "pending" | "preparing" | "ready">("All");
   const [loading, setLoading] = useState(true);
@@ -157,6 +240,8 @@ function RestaurantDashboard() {
   const [staffToDelete, setStaffToDelete] = useState<string | null>(null);
   const [editingMenuId, setEditingMenuId] = useState<string | null>(null);
   const [editingStaffId, setEditingStaffId] = useState<string | null>(null);
+  const [refundTarget, setRefundTarget] = useState<string | null>(null);
+  const [refundReason, setRefundReason] = useState("");
 
   useEffect(() => {
     const restaurantId =
@@ -175,21 +260,38 @@ function RestaurantDashboard() {
     const loadRestaurantData = async () => {
       setLoading(true);
       try {
-        const [menuResponse, ordersResponse, staffResponse] = await Promise.all([
-          getMenuItems(restaurantId, 1, 1000),
-          getOrders(restaurantId, 1, 1000),
-          getUsersByRestaurant(restaurantId),
-        ]);
+        const [menuResponse, ordersResponse, staffResponse, paymentsResponse, restaurantResponse] =
+          await Promise.all([
+            getMenuItems(restaurantId, 1, 1000),
+            getOrders(restaurantId, 1, 1000),
+            getUsersByRestaurant(restaurantId),
+            getPayments(restaurantId, 1, 1000),
+            getRestaurantById(restaurantId),
+          ]);
+        const restaurant = restaurantResponse.data as Partial<RestaurantInfo> | undefined;
+        const gstPercentage = Number(restaurant?.gstPercentage ?? 5);
+        const gstNumber = restaurant?.gstNumber || "";
+
+        setRestaurantInfo({
+          id: restaurantId,
+          name: restaurant?.name || "Restaurant",
+          gstPercentage,
+          gstNumber,
+        });
+        setTaxForm({
+          gstPercentage: String(gstPercentage),
+          gstNumber,
+        });
 
         setMenuList(
-          (menuResponse.data ?? []).map((item: any) => ({
+          ((menuResponse.data ?? []) as BackendMenuListItem[]).map((item) => ({
             ...item,
             id: item._id || item.id,
             available: item.isAvailable ?? true,
           })),
         );
         setOrders(
-          (ordersResponse.data ?? []).map((o: any) => ({
+          ((ordersResponse.data ?? []) as BackendRestaurantOrder[]).map((o) => ({
             ...o,
             id: o._id || o.id,
             table: o.tableNumber || o.table || 0,
@@ -208,20 +310,48 @@ function RestaurantDashboard() {
                   ? o.createdBy
                   : "Unknown",
             items: (o.items || [])
-              .map((item: any) => ({
+              .map((item) => ({
                 ...item,
                 name: getOrderItemName(item),
                 qty: item.quantity || item.qty || 1,
                 price: item.price || 0,
               }))
-              .filter((item: any) => item.name),
+              .filter((item) => item.name),
           })),
         );
         setTeam(
-          (staffResponse.data ?? []).map((member: any) => ({
+          ((staffResponse.data ?? []) as BackendStaffMember[]).map((member) => ({
             ...member,
             id: member._id || member.id,
           })),
+        );
+        setPayments(
+          ((paymentsResponse.data ?? []) as BackendPayment[]).map((payment) => {
+            const order =
+              payment.orderId && typeof payment.orderId === "object" ? payment.orderId : undefined;
+            const server =
+              typeof order?.createdBy === "object" && order.createdBy
+                ? order.createdBy.name
+                : "Unknown";
+
+            return {
+              id: payment._id || payment.id,
+              receiptNumber: payment.receiptNumber,
+              orderId:
+                typeof payment.orderId === "string"
+                  ? payment.orderId
+                  : order?._id || order?.id || "",
+              table: order?.tableNumber || 0,
+              server,
+              paymentMethod: payment.paymentMethod || "UNKNOWN",
+              paidAt: payment.paidAt || payment.createdAt,
+              subtotal: payment.subtotal || 0,
+              gstAmount: payment.gstAmount || 0,
+              discount: payment.discount || 0,
+              totalAmount: payment.totalAmount || 0,
+              status: payment.status || "COMPLETED",
+            };
+          }),
         );
       } catch (error) {
         console.error("Failed to load restaurant data:", error);
@@ -259,6 +389,10 @@ function RestaurantDashboard() {
       title: "Performance Reports",
       subtitle: "Review revenue and item popularity for better planning.",
     },
+    settings: {
+      title: "Restaurant Settings",
+      subtitle: "Manage billing tax details used by waiter, cashier and bill receipts.",
+    },
   };
 
   const sectionInfo = sectionMeta[section];
@@ -284,26 +418,24 @@ function RestaurantDashboard() {
   const completedOrders = useMemo(() => orders.filter(isCompletedOrder), [orders]);
   const paidBills = useMemo(
     () =>
-      completedOrders
-        .filter((order) => (order.paymentStatus || "").toLowerCase() === "completed")
-        .sort((a, b) => {
-          const aTime = new Date(a.completedAt || a.createdAt || 0).getTime();
-          const bTime = new Date(b.completedAt || b.createdAt || 0).getTime();
-          return bTime - aTime;
-        }),
-    [completedOrders],
+      payments
+        .filter((payment) => payment.status.toLowerCase() === "completed")
+        .sort((a, b) => new Date(b.paidAt || 0).getTime() - new Date(a.paidAt || 0).getTime()),
+    [payments],
   );
   const revenueToday = useMemo(
     () =>
-      todaysOrders.filter(isCompletedOrder).reduce((sum, order) => sum + getOrderTotal(order), 0),
-    [todaysOrders],
+      paidBills
+        .filter((payment) => isToday(payment.paidAt))
+        .reduce((sum, p) => sum + p.totalAmount, 0),
+    [paidBills],
   );
   const totalRevenue = useMemo(
-    () => completedOrders.reduce((sum, order) => sum + getOrderTotal(order), 0),
-    [completedOrders],
+    () => paidBills.reduce((sum, payment) => sum + payment.totalAmount, 0),
+    [paidBills],
   );
   const paidBillsTotal = useMemo(
-    () => paidBills.reduce((sum, order) => sum + getOrderTotal(order), 0),
+    () => paidBills.reduce((sum, payment) => sum + payment.totalAmount, 0),
     [paidBills],
   );
   const topSellingItems = useMemo(() => {
@@ -340,7 +472,7 @@ function RestaurantDashboard() {
     }
   };
 
-  const editMenuItem = (item: any) => {
+  const editMenuItem = (item: MenuListItem) => {
     setEditingMenuId(item.id);
     setMenuForm({
       name: item.name || "",
@@ -375,7 +507,7 @@ function RestaurantDashboard() {
     setIsStaffDialogOpen(true);
   };
 
-  const editStaffMember = (member: any) => {
+  const editStaffMember = (member: StaffMember) => {
     setEditingStaffId(member.id);
     setStaffForm({
       name: member.name || "",
@@ -402,6 +534,72 @@ function RestaurantDashboard() {
       toast.error(error instanceof Error ? error.message : "Failed to remove staff member");
     } finally {
       setStaffToDelete(null);
+    }
+  };
+
+  const confirmRefund = async () => {
+    if (!refundTarget) return;
+    if (!refundReason.trim()) {
+      toast.error("Refund reason is required");
+      return;
+    }
+
+    try {
+      await refundPayment(refundTarget, refundReason.trim());
+      setPayments((current) =>
+        current.map((payment) =>
+          payment.id === refundTarget ? { ...payment, status: "REFUNDED" } : payment,
+        ),
+      );
+      toast.success("Payment refunded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to refund payment");
+    } finally {
+      setRefundTarget(null);
+      setRefundReason("");
+    }
+  };
+
+  const saveTaxSettings = async () => {
+    if (!restaurantInfo?.id) {
+      toast.error("Restaurant details are still loading");
+      return;
+    }
+
+    const gstPercentage = Number(taxForm.gstPercentage);
+    if (!Number.isFinite(gstPercentage) || gstPercentage < 0 || gstPercentage > 100) {
+      toast.error("GST percentage must be between 0 and 100");
+      return;
+    }
+
+    setSavingTax(true);
+    try {
+      const response = await updateRestaurant(restaurantInfo.id, {
+        gstPercentage,
+        gstNumber: taxForm.gstNumber.trim().toUpperCase(),
+      });
+      const updated = response.data as Partial<RestaurantInfo> | undefined;
+      const nextGstPercentage = Number(updated?.gstPercentage ?? gstPercentage);
+      const nextGstNumber = updated?.gstNumber || taxForm.gstNumber.trim().toUpperCase();
+
+      setRestaurantInfo((current) =>
+        current
+          ? {
+              ...current,
+              gstPercentage: nextGstPercentage,
+              gstNumber: nextGstNumber,
+            }
+          : current,
+      );
+      setTaxForm({
+        gstPercentage: String(nextGstPercentage),
+        gstNumber: nextGstNumber,
+      });
+      toast.success("Tax settings updated");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Failed to update tax settings");
+    } finally {
+      setSavingTax(false);
     }
   };
 
@@ -484,7 +682,7 @@ function RestaurantDashboard() {
               <Button
                 onClick={async () => {
                   const name = menuForm.name;
-                  const price = parseInt(menuForm.price as any);
+                  const price = parseInt(menuForm.price, 10);
                   const category = menuForm.category;
                   const image = menuForm.image;
                   const description = menuForm.description;
@@ -699,7 +897,13 @@ function RestaurantDashboard() {
 
                   try {
                     if (editingStaffId) {
-                      const updateData: any = { name, email, role, phone, shift };
+                      const updateData: Partial<StaffMember> & { password?: string } = {
+                        name,
+                        email,
+                        role,
+                        phone,
+                        shift,
+                      };
                       if (password) updateData.password = password; // Only update password if provided
 
                       const res = await updateUser(editingStaffId, updateData);
@@ -775,6 +979,28 @@ function RestaurantDashboard() {
             </Button>
             <Button variant="destructive" onClick={confirmRemoveStaff}>
               Remove
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={!!refundTarget} onOpenChange={(open) => !open && setRefundTarget(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Refund Payment</DialogTitle>
+            <DialogDescription>Enter a reason before refunding this paid bill.</DialogDescription>
+          </DialogHeader>
+          <Input
+            value={refundReason}
+            onChange={(event) => setRefundReason(event.target.value)}
+            placeholder="Customer returned order item"
+          />
+          <DialogFooter className="mt-4">
+            <Button variant="outline" onClick={() => setRefundTarget(null)}>
+              Cancel
+            </Button>
+            <Button variant="destructive" onClick={confirmRefund}>
+              Refund
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -1038,9 +1264,9 @@ function RestaurantDashboard() {
                         <div className="flex flex-col">
                           <span
                             className="truncate max-w-[200px]"
-                            title={order.items.map((i: any) => i.name).join(", ")}
+                            title={order.items.map((i) => i.name).join(", ")}
                           >
-                            {order.items.map((i: any) => i.name).join(", ") || "Empty Order"}
+                            {order.items.map((i) => i.name).join(", ") || "Empty Order"}
                           </span>
                           <span className="text-xs text-muted-foreground" title={order.id}>
                             #{order.id.slice(-6).toUpperCase()}
@@ -1098,7 +1324,7 @@ function RestaurantDashboard() {
                 <CardTitle className="font-display text-base">Today Paid</CardTitle>
               </CardHeader>
               <CardContent className="font-display text-2xl font-bold">
-                {paidBills.filter((order) => isToday(order.completedAt || order.createdAt)).length}
+                {paidBills.filter((payment) => isToday(payment.paidAt)).length}
               </CardContent>
             </Card>
           </div>
@@ -1115,42 +1341,56 @@ function RestaurantDashboard() {
                   <TableHeader>
                     <TableRow>
                       <TableHead>Bill</TableHead>
+                      <TableHead>Order</TableHead>
                       <TableHead>Table</TableHead>
                       <TableHead>Server</TableHead>
+                      <TableHead>Method</TableHead>
                       <TableHead>Paid At</TableHead>
-                      <TableHead>Items</TableHead>
+                      <TableHead className="text-right">Subtotal</TableHead>
+                      <TableHead className="text-right">GST</TableHead>
+                      <TableHead className="text-right">Discount</TableHead>
                       <TableHead className="text-right">Amount</TableHead>
+                      <TableHead>Status</TableHead>
+                      <TableHead className="text-right">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {paidBills.map((order) => (
-                      <TableRow key={order.id}>
+                    {payments.map((payment) => (
+                      <TableRow key={payment.id}>
                         <TableCell>
                           <div className="flex flex-col">
-                            <span className="font-medium">#{order.id.slice(-6).toUpperCase()}</span>
-                            <Badge variant="default" className="mt-1 w-fit">
-                              Paid
-                            </Badge>
+                            <span className="font-medium">
+                              {payment.receiptNumber || `#${payment.id.slice(-6).toUpperCase()}`}
+                            </span>
                           </div>
                         </TableCell>
-                        <TableCell>Table {order.table}</TableCell>
-                        <TableCell>{order.server || "Unknown"}</TableCell>
+                        <TableCell>#{payment.orderId.slice(-6).toUpperCase()}</TableCell>
+                        <TableCell>Table {payment.table || "-"}</TableCell>
+                        <TableCell>{payment.server || "Unknown"}</TableCell>
+                        <TableCell>{payment.paymentMethod.replace("_", " ")}</TableCell>
                         <TableCell>
-                          {order.completedAt
-                            ? new Date(order.completedAt).toLocaleString()
-                            : order.placedAt}
+                          {payment.paidAt ? new Date(payment.paidAt).toLocaleString() : "-"}
                         </TableCell>
-                        <TableCell>
-                          <span
-                            className="block max-w-[260px] truncate"
-                            title={order.items.map((item) => item.name).join(", ")}
-                          >
-                            {order.items.map((item) => `${item.name} x${item.qty}`).join(", ") ||
-                              "No items"}
-                          </span>
-                        </TableCell>
+                        <TableCell className="text-right">{formatINR(payment.subtotal)}</TableCell>
+                        <TableCell className="text-right">{formatINR(payment.gstAmount)}</TableCell>
+                        <TableCell className="text-right">{formatINR(payment.discount)}</TableCell>
                         <TableCell className="text-right font-semibold">
-                          {formatINR(getOrderTotal(order))}
+                          {formatINR(payment.totalAmount)}
+                        </TableCell>
+                        <TableCell>
+                          <Badge variant={payment.status === "REFUNDED" ? "secondary" : "default"}>
+                            {payment.status}
+                          </Badge>
+                        </TableCell>
+                        <TableCell className="text-right">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            disabled={payment.status === "REFUNDED"}
+                            onClick={() => setRefundTarget(payment.id)}
+                          >
+                            Refund
+                          </Button>
                         </TableCell>
                       </TableRow>
                     ))}
@@ -1168,9 +1408,8 @@ function RestaurantDashboard() {
             <CardHeader>
               <CardTitle className="font-display text-base">Add new team member</CardTitle>
             </CardHeader>
-            <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-6">
+            <CardContent className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-6 pb-6 pt-0">
               <div className="space-y-1">
-                <h4 className="font-medium">Add new team member</h4>
                 <p className="text-sm text-muted-foreground">
                   Open a focused form to invite staff and assign roles.
                 </p>
@@ -1286,6 +1525,82 @@ function RestaurantDashboard() {
                   <p className="text-xl font-semibold">{formatINR(totalRevenue)}</p>
                 </div>
                 <Badge variant="default">Live</Badge>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+
+      {section === "settings" && (
+        <div className="grid gap-4 lg:grid-cols-[1fr_360px]">
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-display text-base">Tax and GST</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-5">
+              <div className="grid gap-4 sm:grid-cols-2">
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">GST percentage</label>
+                  <Input
+                    type="number"
+                    min="0"
+                    max="100"
+                    step="0.01"
+                    value={taxForm.gstPercentage}
+                    onChange={(event) =>
+                      setTaxForm((current) => ({
+                        ...current,
+                        gstPercentage: event.target.value,
+                      }))
+                    }
+                    placeholder="5"
+                  />
+                </div>
+                <div className="space-y-2">
+                  <label className="text-sm font-medium">GST number</label>
+                  <Input
+                    value={taxForm.gstNumber}
+                    onChange={(event) =>
+                      setTaxForm((current) => ({
+                        ...current,
+                        gstNumber: event.target.value.toUpperCase(),
+                      }))
+                    }
+                    placeholder="22AAAAA0000A1Z5"
+                  />
+                </div>
+              </div>
+
+              <div className="rounded-lg border bg-muted/30 p-4 text-sm text-muted-foreground">
+                This GST percentage is used when new order totals are updated and when the cashier
+                settles a bill. Existing paid bills keep the GST that was applied at payment time.
+              </div>
+
+              <Button onClick={saveTaxSettings} disabled={savingTax}>
+                {savingTax && <Loader2 className="h-4 w-4 animate-spin" />}
+                Save tax settings
+              </Button>
+            </CardContent>
+          </Card>
+
+          <Card>
+            <CardHeader>
+              <CardTitle className="font-display text-base">Current billing setup</CardTitle>
+            </CardHeader>
+            <CardContent className="space-y-3">
+              <div className="rounded-lg border p-4">
+                <p className="text-sm text-muted-foreground">Restaurant</p>
+                <p className="font-semibold">{restaurantInfo?.name || "Restaurant"}</p>
+              </div>
+              <div className="rounded-lg border p-4">
+                <p className="text-sm text-muted-foreground">GST rate</p>
+                <p className="font-display text-2xl font-bold">
+                  {restaurantInfo?.gstPercentage ?? 5}%
+                </p>
+              </div>
+              <div className="rounded-lg border p-4">
+                <p className="text-sm text-muted-foreground">GST number</p>
+                <p className="font-semibold">{restaurantInfo?.gstNumber || "Not added"}</p>
               </div>
             </CardContent>
           </Card>

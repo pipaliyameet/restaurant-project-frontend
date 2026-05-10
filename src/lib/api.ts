@@ -37,7 +37,7 @@ const buildUrl = (path: string) => {
 
 const parseResponse = async (response: Response) => {
   const text = await response.text();
-  let data: any = {};
+  let data: unknown = {};
   try {
     data = text ? JSON.parse(text) : {};
   } catch {
@@ -45,7 +45,8 @@ const parseResponse = async (response: Response) => {
   }
 
   if (!response.ok) {
-    const message = data?.message || response.statusText || "Request failed";
+    const errorData = data as { message?: unknown };
+    const message = errorData.message || response.statusText || "Request failed";
     throw new Error(typeof message === "string" ? message : JSON.stringify(message));
   }
 
@@ -90,12 +91,7 @@ export const loginUser = async (email: string, password: string) => {
   });
 };
 
-export const signupUser = async (
-  name: string,
-  email: string,
-  password: string,
-  role: AppRole,
-) => {
+export const signupUser = async (name: string, email: string, password: string, role: AppRole) => {
   return fetchJson("/api/auth/signup", {
     method: "POST",
     body: JSON.stringify({ name, email, password, role }),
@@ -151,10 +147,7 @@ export const getRestaurantById = async (restaurantId: string) => {
   return authFetch(`/api/restaurants/${restaurantId}`, { method: "GET" });
 };
 
-export const updateRestaurant = async (
-  restaurantId: string,
-  data: Record<string, unknown>,
-) => {
+export const updateRestaurant = async (restaurantId: string, data: Record<string, unknown>) => {
   return authFetch(`/api/restaurants/${restaurantId}`, {
     method: "PUT",
     body: JSON.stringify(data),
@@ -205,10 +198,18 @@ export const getOrders = async (restaurantId: string, page = 1, limit = 20) => {
   });
 };
 
-export const getOrdersByTable = async (restaurantId: string, tableNumber: number, page = 1, limit = 20) => {
-  return authFetch(`/api/orders/restaurant/${restaurantId}/table/${tableNumber}?page=${page}&limit=${limit}`, {
-    method: "GET",
-  });
+export const getOrdersByTable = async (
+  restaurantId: string,
+  tableNumber: number,
+  page = 1,
+  limit = 20,
+) => {
+  return authFetch(
+    `/api/orders/restaurant/${restaurantId}/table/${tableNumber}?page=${page}&limit=${limit}`,
+    {
+      method: "GET",
+    },
+  );
 };
 
 export const createOrder = async (data: {
@@ -255,6 +256,38 @@ export const removeItemFromOrder = async (orderId: string, itemId: string) => {
 export const completeOrder = async (orderId: string) => {
   return authFetch(`/api/orders/${orderId}/complete`, {
     method: "PUT",
+  });
+};
+
+export const cancelOrder = async (orderId: string, reason: string) => {
+  return authFetch(`/api/orders/${orderId}/cancel`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
+  });
+};
+
+export const createPayment = async (data: {
+  orderId: string;
+  subtotal: number;
+  discount?: number;
+  paymentMethod: "CASH" | "CARD" | "DIGITAL_WALLET" | "CHEQUE";
+}) => {
+  return authFetch("/api/payments", {
+    method: "POST",
+    body: JSON.stringify(data),
+  });
+};
+
+export const getPayments = async (restaurantId: string, page = 1, limit = 1000) => {
+  return authFetch(`/api/payments/restaurant/${restaurantId}?page=${page}&limit=${limit}`, {
+    method: "GET",
+  });
+};
+
+export const refundPayment = async (paymentId: string, reason: string) => {
+  return authFetch(`/api/payments/${paymentId}/refund`, {
+    method: "POST",
+    body: JSON.stringify({ reason }),
   });
 };
 

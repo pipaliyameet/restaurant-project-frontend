@@ -23,7 +23,14 @@ import {
 import { toast } from "sonner";
 import { formatINR, shortId } from "@/lib/utils";
 import { cn } from "@/lib/utils";
-import { getMenuItems, getOrders, createOrder, addItemToOrder, updateOrderStatus } from "@/lib/api";
+import {
+  getMenuItems,
+  getOrders,
+  createOrder,
+  addItemToOrder,
+  updateOrderStatus,
+  getRestaurantById,
+} from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 
 export const Route = createFileRoute("/waiter")({
@@ -66,6 +73,7 @@ type BackendWaiterOrder = {
   tableNumber?: number;
   table?: number;
   status?: string;
+  paymentStatus?: string;
   createdAt?: string;
   items?: BackendWaiterOrderItem[];
 };
@@ -73,6 +81,8 @@ type WaiterOrder = {
   id: string;
   table: number;
   status: string;
+  rawStatus: string;
+  paymentStatus: string;
   placedAt: string;
   items: WaiterOrderItem[];
 };
@@ -109,29 +119,44 @@ const menuCategories = [
   { label: "Sweets", value: "DESSERT" },
   { label: "Beverages", value: "BEVERAGE" },
 ];
-const baseTables = Array.from({ length: 16 }, (_, i) => ({
-  id: `t${i + 1}`,
-  number: i + 1,
-  seats: [2, 4, 4, 6][i % 4],
-}));
+const buildTables = (count: number) =>
+  Array.from({ length: Math.max(1, count) }, (_, i) => ({
+    id: `t${i + 1}`,
+    number: i + 1,
+    seats: [2, 4, 4, 6][i % 4],
+  }));
 
 function getSection(search: Record<string, string>): Section {
   const value = search.section as Section | undefined;
   return value ?? "order-pad";
 }
 
-function isOpenOrder(status: unknown) {
-  const normalized = typeof status === "string" ? status.toLowerCase() : "";
-  return normalized !== "completed" && normalized !== "billed" && normalized !== "cancelled";
+function normalizeStatus(status: unknown) {
+  return typeof status === "string" ? status.toLowerCase() : "";
 }
 
-function canEditOrder(status: unknown) {
+function isClosedStatus(status: unknown) {
+  return ["completed", "billed", "cancelled"].includes(normalizeStatus(status));
+}
+
+function isPaidOrder(paymentStatus: unknown) {
+  return normalizeStatus(paymentStatus) === "completed";
+}
+
+function isOpenOrder(status: unknown, paymentStatus?: unknown) {
+  if (isPaidOrder(paymentStatus)) return false;
   const normalized = typeof status === "string" ? status.toLowerCase() : "";
+  return !isClosedStatus(normalized);
+}
+
+function canEditOrder(status: unknown, paymentStatus?: unknown) {
+  if (!isOpenOrder(status, paymentStatus)) return false;
+  const normalized = normalizeStatus(status);
   return normalized === "pending";
 }
 
-function canAddCustomerRequest(status: unknown) {
-  return isOpenOrder(status);
+function canAddCustomerRequest(status: unknown, paymentStatus?: unknown) {
+  return isOpenOrder(status, paymentStatus);
 }
 
 function getOrderItemName(item: BackendWaiterOrderItem | WaiterOrderItem) {
@@ -148,6 +173,11 @@ function getKitchenItemStatus(item: { status?: string }, orderStatus: unknown) {
 }
 
 function getDisplayOrderStatus(order: { status?: string; items?: WaiterOrderItem[] }) {
+  const orderStatus = normalizeStatus(order.status);
+  if (isClosedStatus(orderStatus)) {
+    return orderStatus;
+  }
+
   const kitchenStatuses = (order.items || [])
     .filter((item: WaiterOrderItem) => item.fulfillmentOwner !== "WAITER")
     .map((item: WaiterOrderItem) => getKitchenItemStatus(item, order.status));
@@ -195,14 +225,17 @@ function normalizeWaiterOrder(o: BackendWaiterOrder): WaiterOrder {
   const normalizedOrder = {
     id: o._id || o.id || "",
     table: o.tableNumber || o.table || 0,
-    status: (o.status || "pending").toLowerCase(),
+    rawStatus: normalizeStatus(o.status || "pending"),
+    paymentStatus: normalizeStatus(o.paymentStatus || "pending"),
     placedAt: o.createdAt ? new Date(o.createdAt).toLocaleTimeString() : "unknown",
     items,
   };
 
   return {
     ...normalizedOrder,
-    status: getDisplayOrderStatus(normalizedOrder),
+    status: isPaidOrder(normalizedOrder.paymentStatus)
+      ? "completed"
+      : getDisplayOrderStatus({ status: normalizedOrder.rawStatus, items }),
   };
 }
 
@@ -233,6 +266,8 @@ function WaiterDashboard() {
   const [menuData, setMenuData] = useState<WaiterMenuItem[]>([]);
   const [ordersData, setOrdersData] = useState<WaiterOrder[]>([]);
   const [loading, setLoading] = useState(true);
+  const [maxTables, setMaxTables] = useState(20);
+  const [gstPercentage, setGstPercentage] = useState(5);
 
   // Load menu and orders from backend
   useEffect(() => {
@@ -260,9 +295,10 @@ function WaiterDashboard() {
       }
 
       try {
-        const [menuRes, ordersRes] = await Promise.all([
+        const [menuRes, ordersRes, restaurantRes] = await Promise.all([
           getMenuItems(restaurantId),
           getOrders(restaurantId, 1, 100),
+          getRestaurantById(restaurantId),
         ]);
 
         if (!isMounted) return;
@@ -278,6 +314,9 @@ function WaiterDashboard() {
         );
 
         setOrdersData(((ordersRes.data || []) as BackendWaiterOrder[]).map(normalizeWaiterOrder));
+        const restaurant = restaurantRes.data as { maxTables?: number; gstPercentage?: number };
+        setMaxTables(restaurant?.maxTables || 20);
+        setGstPercentage(Number(restaurant?.gstPercentage ?? 5));
       } catch (error) {
         console.error("Failed to load waiter data:", error);
         if (showLoader) {
@@ -316,21 +355,23 @@ function WaiterDashboard() {
   const existingOrder = useMemo(() => {
     if (!selectedTable) return null;
     return ordersData.find(
-      (order) => Number(order.table) === selectedTable && isOpenOrder(order.status),
+      (order) =>
+        Number(order.table) === selectedTable && isOpenOrder(order.rawStatus, order.paymentStatus),
     );
   }, [selectedTable, ordersData]);
 
   const tables = useMemo(
     () =>
-      baseTables.map((table) => ({
+      buildTables(maxTables).map((table) => ({
         ...table,
         status: ordersData.some(
-          (order) => Number(order.table) === table.number && isOpenOrder(order.status),
+          (order) =>
+            Number(order.table) === table.number && isOpenOrder(order.rawStatus, order.paymentStatus),
         )
           ? "occupied"
           : "available",
       })),
-    [ordersData],
+    [ordersData, maxTables],
   );
 
   // Check if selected table is occupied
@@ -359,13 +400,15 @@ function WaiterDashboard() {
         : 0,
     [existingOrder],
   );
-  const currentBillTax = Math.round(currentBillSubtotal * 0.05);
+  const currentBillTax = Math.round((currentBillSubtotal * gstPercentage) / 100);
   const currentBillTotal = currentBillSubtotal + currentBillTax;
-  const newItemsTax = Math.round(total * 0.05);
-  const newItemsTotal = Math.round(total * 1.05);
+  const newItemsTax = Math.round((total * gstPercentage) / 100);
+  const newItemsTotal = Math.round(total * (1 + gstPercentage / 100));
   const updatedBillTotal = currentBillTotal + newItemsTotal;
-  const canEditExistingItems = !existingOrder || canEditOrder(existingOrder.status);
-  const canAddToSelectedBill = !existingOrder || canAddCustomerRequest(existingOrder.status);
+  const canEditExistingItems =
+    !existingOrder || canEditOrder(existingOrder.rawStatus, existingOrder.paymentStatus);
+  const canAddToSelectedBill =
+    !existingOrder || canAddCustomerRequest(existingOrder.rawStatus, existingOrder.paymentStatus);
   const readyKitchenTickets = useMemo<ReadyKitchenTicket[]>(() => {
     return ordersData.flatMap((order) => {
       const grouped = new Map<string, WaiterOrderItem[]>();
@@ -483,7 +526,7 @@ function WaiterDashboard() {
 
     try {
       if (existingOrder) {
-        if (!canAddCustomerRequest(existingOrder.status)) {
+        if (!canAddCustomerRequest(existingOrder.rawStatus, existingOrder.paymentStatus)) {
           toast.error("This bill is closed, so new items cannot be added");
           return;
         }
@@ -651,9 +694,13 @@ function WaiterDashboard() {
                         <Badge variant="outline" className="text-xs">
                           Order #{shortId(existingOrder.id)}
                         </Badge>
-                        <Badge variant={existingOrder.status === "ready" ? "default" : "secondary"}>
-                          {existingOrder.status}
-                        </Badge>
+                        <div className="flex items-center gap-2">
+                          <Badge
+                            variant={existingOrder.status === "ready" ? "default" : "secondary"}
+                          >
+                            {existingOrder.status}
+                          </Badge>
+                        </div>
                       </div>
                       {!canEditExistingItems && (
                         <div className="rounded-lg border border-warning/40 bg-warning/10 p-3 text-sm text-muted-foreground">
@@ -706,7 +753,7 @@ function WaiterDashboard() {
                           <span className="font-medium">{formatINR(currentBillSubtotal)}</span>
                         </div>
                         <div className="flex justify-between text-sm">
-                          <span className="text-muted-foreground">Tax (5%)</span>
+                          <span className="text-muted-foreground">Tax ({gstPercentage}%)</span>
                           <span className="font-medium">{formatINR(currentBillTax)}</span>
                         </div>
                         <div className="flex justify-between border-t pt-1">
@@ -792,7 +839,7 @@ function WaiterDashboard() {
                   <span className="font-medium">{formatINR(total)}</span>
                 </div>
                 <div className="flex justify-between text-sm">
-                  <span className="text-muted-foreground">Tax (5%)</span>
+                  <span className="text-muted-foreground">Tax ({gstPercentage}%)</span>
                   <span className="font-medium">{formatINR(newItemsTax)}</span>
                 </div>
                 <div className="flex justify-between border-t pt-2">
@@ -893,7 +940,7 @@ function WaiterDashboard() {
             <CardContent className="p-6">
               <div className="space-y-3">
                 {ordersData
-                  .filter((o) => isOpenOrder(o.status))
+                  .filter((o) => isOpenOrder(o.rawStatus, o.paymentStatus))
                   .map((order) => {
                     const isReady = order.status === "ready";
                     return (
@@ -959,7 +1006,7 @@ function WaiterDashboard() {
             <CardContent className="p-6">
               <div className="space-y-3">
                 {ordersData
-                  .filter((o) => !isOpenOrder(o.status))
+                  .filter((o) => !isOpenOrder(o.rawStatus, o.paymentStatus))
                   .map((order) => (
                     <div
                       key={order.id}

@@ -1,5 +1,11 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { loginUser, signupUser, getCurrentUser, updateUser as updateUserApi, saveToken } from "@/lib/api";
+import {
+  loginUser,
+  signupUser,
+  getCurrentUser,
+  updateUser as updateUserApi,
+  saveToken,
+} from "@/lib/api";
 
 export type AppRole = "main_admin" | "restaurant_admin" | "waiter" | "chef" | "cashier";
 
@@ -46,7 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    const token = typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
+    const token =
+      typeof window !== "undefined" ? window.localStorage.getItem(TOKEN_STORAGE_KEY) : null;
     if (!token) {
       setLoading(false);
       return;
@@ -116,7 +123,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, role, loading, signIn, signUp, signOut, refreshUser, updateProfile }}>
+    <AuthContext.Provider
+      value={{ user, role, loading, signIn, signUp, signOut, refreshUser, updateProfile }}
+    >
       {children}
     </AuthContext.Provider>
   );

@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/kpi-card";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
 import { Loader2 } from "lucide-react";
 import {
   Receipt,
@@ -22,7 +23,7 @@ import {
 import { formatINR, shortId } from "@/lib/utils";
 import { cn } from "@/lib/utils";
 import { toast } from "sonner";
-import { getOrders, completeOrder, getRestaurantById } from "@/lib/api";
+import { getOrders, createPayment, getRestaurantById } from "@/lib/api";
 import { useAuth } from "@/lib/auth-context";
 
 export const Route = createFileRoute("/cashier")({
@@ -73,13 +74,16 @@ type RestaurantInfo = {
   location?: string;
   phone?: string;
   gstNumber?: string;
+  gstPercentage?: number;
+  maxTables?: number;
 };
 const billableStatuses = ["SERVED"];
-const baseTables = Array.from({ length: 16 }, (_, i) => ({
-  id: `t${i + 1}`,
-  number: i + 1,
-  seats: [2, 4, 4, 6][i % 4],
-}));
+const buildTables = (count: number) =>
+  Array.from({ length: Math.max(1, count) }, (_, i) => ({
+    id: `t${i + 1}`,
+    number: i + 1,
+    seats: [2, 4, 4, 6][i % 4],
+  }));
 
 function getSection(search: Record<string, string>): Section {
   const value = search.section as Section | undefined;
@@ -97,6 +101,10 @@ function getOrderItemName(item: BackendOrderItem) {
   return "";
 }
 
+function getTaxedAmount(amount: number, gstPercentage = 5) {
+  return Math.round(amount * (1 + gstPercentage / 100));
+}
+
 function CashierDashboard() {
   const { search } = useRouterState({ select: (r) => r.location });
   const { user } = useAuth();
@@ -106,6 +114,7 @@ function CashierDashboard() {
   const [ordersData, setOrdersData] = useState<CashierOrder[]>([]);
   const [restaurantInfo, setRestaurantInfo] = useState<RestaurantInfo | null>(null);
   const [loading, setLoading] = useState(true);
+  const [discount, setDiscount] = useState(0);
 
   // Load orders from backend
   useEffect(() => {
@@ -138,6 +147,8 @@ function CashierDashboard() {
           location: restaurant?.location || "",
           phone: restaurant?.phone || "",
           gstNumber: restaurant?.gstNumber || "",
+          gstPercentage: Number(restaurant?.gstPercentage ?? 5),
+          maxTables: restaurant?.maxTables || 20,
         });
         // Keep every order locally for closed/history, but only served orders can stay selected.
         const formattedOrders = ((ordersRes.data || []) as BackendOrder[])
@@ -206,22 +217,26 @@ function CashierDashboard() {
 
     const combinedItems = Array.from(itemMap.values());
     const subtotal = combinedItems.reduce((s, i) => s + i.price * i.qty, 0);
-    const tax = Math.round(subtotal * 0.05);
-    const total = subtotal + tax;
+    const safeDiscount = Math.min(Math.max(discount || 0, 0), subtotal);
+    const gstPercentage = restaurantInfo?.gstPercentage ?? 5;
+    const tax = Math.round((subtotal * gstPercentage) / 100);
+    const total = subtotal + tax - safeDiscount;
 
     return {
       ids: selectedOrders,
       items: combinedItems,
       subtotal,
       tax,
+      gstPercentage,
+      discount: safeDiscount,
       total,
       tables: [...new Set(selectedOrderData.map((o) => o.table))],
       waiters: [...new Set(selectedOrderData.map((o) => o.waiter))],
     };
-  }, [selectedOrders, ordersData]);
+  }, [selectedOrders, ordersData, discount, restaurantInfo?.gstPercentage]);
   const tables = useMemo(
     () =>
-      baseTables.map((table) => {
+      buildTables(restaurantInfo?.maxTables || 20).map((table) => {
         const openOrders = ordersData.filter(
           (order) => Number(order.table) === table.number && isOpenOrder(order.status),
         );
@@ -238,7 +253,7 @@ function CashierDashboard() {
           billTotal: Math.round(total * 1.05),
         };
       }),
-    [ordersData],
+    [ordersData, restaurantInfo?.maxTables],
   );
   const tableCounts = useMemo(
     () => ({
@@ -259,10 +274,18 @@ function CashierDashboard() {
     }
 
     try {
-      await completeOrder(selectedOrderId);
+      const paymentMethod =
+        method === "cash" ? "CASH" : method === "card" ? "CARD" : "DIGITAL_WALLET";
+      const response = await createPayment({
+        orderId: selectedOrderId,
+        subtotal: combinedOrder.subtotal,
+        discount: combinedOrder.discount,
+        paymentMethod,
+      });
+      const payment = response.data as { receiptNumber?: string; totalAmount?: number };
 
       toast.success(
-        `Bill #${shortId(selectedOrderId)} settled via ${method.toUpperCase()} — ${formatINR(combinedOrder.total)}`,
+        `${payment.receiptNumber || `Bill #${shortId(selectedOrderId)}`} settled via ${method.toUpperCase()} — ${formatINR(payment.totalAmount || combinedOrder.total)}`,
       );
 
       setOrdersData((current) =>
@@ -270,6 +293,7 @@ function CashierDashboard() {
       );
 
       setSelectedOrders([]);
+      setDiscount(0);
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Failed to settle bill");
     }
@@ -293,9 +317,10 @@ function CashierDashboard() {
       hour12: true,
     });
 
-    const cgst = combinedOrder.subtotal * 0.025;
-    const sgst = combinedOrder.subtotal * 0.025;
-    const exactTotal = combinedOrder.subtotal + cgst + sgst;
+    const halfGstPercentage = combinedOrder.gstPercentage / 2;
+    const cgst = (combinedOrder.subtotal * halfGstPercentage) / 100;
+    const sgst = (combinedOrder.subtotal * halfGstPercentage) / 100;
+    const exactTotal = combinedOrder.subtotal + cgst + sgst - combinedOrder.discount;
     const roundedTotal = Math.round(exactTotal);
     const restaurantName = restaurantInfo?.name || "Restaurant";
     const restaurantLocation = restaurantInfo?.location || "";
@@ -387,11 +412,14 @@ function CashierDashboard() {
             <div style="text-align:right">Sub Total :</div>
             <div style="text-align:right">${combinedOrder.subtotal.toFixed(2)}</div>
             
-            <div style="text-align:right">CGST (2.5%) :</div>
+            <div style="text-align:right">CGST (${halfGstPercentage.toFixed(2)}%) :</div>
             <div style="text-align:right">${cgst.toFixed(2)}</div>
             
-            <div style="text-align:right">SGST (2.5%) :</div>
+            <div style="text-align:right">SGST (${halfGstPercentage.toFixed(2)}%) :</div>
             <div style="text-align:right">${sgst.toFixed(2)}</div>
+
+            <div style="text-align:right">Discount :</div>
+            <div style="text-align:right">-${combinedOrder.discount.toFixed(2)}</div>
           </div>
           
           <div class="divider"></div>
@@ -492,7 +520,7 @@ function CashierDashboard() {
                           Server: {o.waiter} · {o.items.length} items
                         </p>
                         <p className="mt-1 font-display text-base font-bold">
-                          {formatINR(Math.round(t * 1.05))}
+                          {formatINR(getTaxedAmount(t, restaurantInfo?.gstPercentage))}
                         </p>
                       </button>
                     );
@@ -519,6 +547,11 @@ function CashierDashboard() {
                       <p className="text-sm text-muted-foreground">
                         Table {combinedOrder.tables[0]} · Server {combinedOrder.waiters[0]}
                       </p>
+                      {restaurantInfo?.gstNumber && (
+                        <p className="mt-1 text-xs font-medium uppercase tracking-wide text-muted-foreground">
+                          GSTIN: {restaurantInfo.gstNumber}
+                        </p>
+                      )}
                     </div>
                     <Button variant="outline" size="sm" onClick={generatePDF}>
                       <Printer className="mr-2 h-4 w-4" />
@@ -549,7 +582,26 @@ function CashierDashboard() {
 
                   <div className="ml-auto mt-6 max-w-xs space-y-2">
                     <Row label="Subtotal" value={formatINR(combinedOrder.subtotal)} />
-                    <Row label="Tax (5%)" value={formatINR(combinedOrder.tax)} />
+                    <Row
+                      label={`Tax (${combinedOrder.gstPercentage}%)`}
+                      value={formatINR(combinedOrder.tax)}
+                    />
+                    <div className="space-y-1">
+                      <label className="text-sm text-muted-foreground" htmlFor="discount">
+                        Discount
+                      </label>
+                      <Input
+                        id="discount"
+                        type="number"
+                        min={0}
+                        max={combinedOrder.subtotal}
+                        value={discount}
+                        onChange={(event) => setDiscount(Number(event.target.value) || 0)}
+                      />
+                    </div>
+                    {combinedOrder.discount > 0 && (
+                      <Row label="Discount" value={`-${formatINR(combinedOrder.discount)}`} />
+                    )}
                     <div className="flex justify-between border-t pt-2">
                       <span className="font-display text-base font-semibold">Total</span>
                       <span className="font-display text-2xl font-bold">
